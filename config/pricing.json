@@ -1,0 +1,14 @@
+{
+  "_README": "Price table for ESTIMATING LLM cost. Edit this file (or point PRICING_FILE to your own copy) - prices are NOT hardcoded anywhere in the code. See docs/PRICING.md.",
+  "_NOTICE": "EXAMPLE VALUES written during development. Providers change prices and model names often: check the provider's pricing page and update this file before relying on any estimate.",
+  "currency": "USD",
+  "unit": "price per 1,000,000 tokens",
+  "models": [
+    {"profile": "standard", "provider": "gemini", "model": "gemini-2.5-flash", "input_per_million": 0.30, "output_per_million": 2.50, "note": "paid-tier example value", "source": "example - verify"},
+    {"profile": "standard", "provider": "gemini", "model": "gemini-2.5-pro", "input_per_million": 1.25, "output_per_million": 10.00, "note": "paid-tier example value (prompts up to 200k tokens)", "source": "example - verify"},
+    {"profile": "standard", "provider": "openai", "model": "gpt-4o", "input_per_million": 2.50, "output_per_million": 10.00, "note": "example value", "source": "example - verify"},
+    {"profile": "standard", "provider": "openai", "model": "gpt-4o-mini", "input_per_million": 0.15, "output_per_million": 0.60, "note": "example value", "source": "example - verify"},
+
+    {"profile": "free_tier", "provider": "gemini", "model": "gemini", "input_per_million": 0.0, "output_per_million": 0.0, "note": "Gemini API free tier: no charge, but rate and daily limits apply. Any model name starting with 'gemini' matches.", "source": "free tier"}
+  ]
+}
