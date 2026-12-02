@@ -29,6 +29,8 @@ PDF export. The full plan is the official 10-day CODE-A-NOVA brief.
 | Testing | pytest |
 | Later days | Streamlit, python-docx, PyMuPDF, ReportLab, rouge-score |
 
+![Image Alt](https://github.com/tejasvimunjal17-source/DocuSummarizer-AI-Powered-Meeting-Intelligence-Platform/blob/main/docusummarizer_ai_blueprint.png)
+
 ## Initial architecture
 - `config/` loads and validates settings from environment variables.
 - `schemas/` Pydantic models for the extraction result.
