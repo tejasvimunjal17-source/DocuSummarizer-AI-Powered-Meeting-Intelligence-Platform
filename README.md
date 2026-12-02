@@ -1,6 +1,8 @@
 # DocuSummarizer — AI-Powered Meeting Intelligence Platform
 
-CODE-A-NOVA AI Internship · Month 2 · Task 2
+![Image Alt](https://github.com/tejasvimunjal17-source/DocuSummarizer-AI-Powered-Meeting-Intelligence-Platform/blob/main/docusummarizer_ai_photograph.png)
+
+CODE-A-NOVA AI Internship · Month 2 · Task
 
 > **Status: Day 6 implemented (token tracking, cost estimation, budgets, usage logging, optimization).**
 > The project is still being completed: Days 7-10 (Streamlit UI, JSON/PDF export, evaluation, final documentation)
