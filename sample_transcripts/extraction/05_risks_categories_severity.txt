@@ -1,0 +1,7 @@
+Mira [11:00 AM]: Status update on the payment integration. We are blocked because the bank has not sent the API credentials yet.
+Noah [11:02 AM]: That is a real problem. Without credentials we cannot start testing, and the launch date of May 2 is at risk.
+Mira [11:03 AM]: As a workaround we could use the bank's mock service for early testing.
+Olga [11:05 AM]: Separately, our cloud budget is almost used up. If traffic doubles at launch we might exceed it, but I do not know if that will happen.
+Noah [11:07 AM]: Also, only one engineer knows the legacy billing code, and she is going on leave in June.
+Sven [11:09 AM]: The security audit found a critical vulnerability in the login service. It is very likely to be exploited if we do not patch it before launch.
+Olga [11:10 AM]: On a smaller note, the privacy policy page has a typo. It is a minor issue and does not affect the legal text.

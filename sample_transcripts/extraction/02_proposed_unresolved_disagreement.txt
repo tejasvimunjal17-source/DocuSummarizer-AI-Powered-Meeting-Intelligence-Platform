@@ -1,0 +1,12 @@
+Dana [02:00 PM]: I propose that we switch the weekly report to a dashboard instead of the email PDF.
+Eli [02:01 PM]: Maybe, but I have not seen a prototype yet. Let's not decide today.
+Dana [02:03 PM]: Fair. Another idea: we could move the stand-up to 9:30 so the Berlin team can join.
+Farah [02:04 PM]: That might work, but I need to check with my team first.
+Pavel [02:06 PM]: Separate topic. I think we should rewrite the reporting module in Rust for performance.
+Quinn [02:07 PM]: I disagree. The team does not know Rust and we would miss the deadline. I prefer to optimize the existing Python code.
+Rosa [02:09 PM]: I lean towards Quinn's approach because of the timeline.
+Pavel [02:10 PM]: I still think a rewrite is the right long-term choice.
+Quinn [02:11 PM]: Can we agree to profile the current code first?
+Pavel [02:12 PM]: Fine, profiling first is OK with me.
+Rosa [02:12 PM]: Then it is decided. We profile the existing code first.
+Eli [02:14 PM]: So nothing is decided on the dashboard or the stand-up time. We will revisit next week.

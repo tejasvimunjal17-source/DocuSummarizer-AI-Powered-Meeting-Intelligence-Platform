@@ -1,0 +1,8 @@
+Tess [09:00 AM]: Welcome. Today we finalize the vendor choice.
+Uma [09:01 AM]: We compared two vendors. Vendor B is cheaper and delivers faster.
+Tess [09:02 AM]: Agreed, we will sign with Vendor B.
+Uma [09:03 AM]: I will send the signed contract to legal by Thursday.
+Vic [09:04 AM]: Great, so we agreed to sign with Vendor B. Remember the budget review is next month.
+Tess [09:05 AM]: Right. Uma, to confirm: you send the signed contract to legal by Thursday.
+Uma [09:06 AM]: Yes, I will send the signed contract to legal by Thursday.
+Vic [09:07 AM]: Perfect. Then nothing else is open.

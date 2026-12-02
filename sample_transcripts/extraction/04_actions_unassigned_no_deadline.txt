@@ -1,0 +1,4 @@
+Kavya [03:00 PM]: We need to update the onboarding documentation before the next hire joins.
+Liam [03:01 PM]: Yes, and somebody should look into the failing nightly build.
+Kavya [03:02 PM]: Agreed. Also the vendor contract needs renewal at some point.
+Liam [03:04 PM]: Let's get the demo environment cleaned up too.

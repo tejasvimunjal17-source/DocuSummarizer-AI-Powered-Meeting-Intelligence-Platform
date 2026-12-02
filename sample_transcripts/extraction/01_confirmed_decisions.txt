@@ -1,0 +1,7 @@
+Alice [09:00 AM]: Let's start with the hosting provider. We have compared three options for the new platform.
+Bob [09:02 AM]: Option B is cheaper and has better uptime. I recommend we go with Option B.
+Carla [09:03 AM]: I agree. Option B also supports our security requirements.
+Alice [09:04 AM]: Decision made, we will use Option B for hosting.
+Alice [09:06 AM]: Next, the release date. Bob, can the team be ready by April 15?
+Bob [09:07 AM]: Yes, April 15 is realistic if we freeze the scope this week.
+Carla [09:08 AM]: Then it is agreed: the release date is April 15 and the scope freezes on Friday.
