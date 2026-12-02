@@ -2,14 +2,13 @@
 
 CODE-A-NOVA AI Internship · Month 2 · Task 2
 
-> **Status: Day 4 implemented (chunk summaries + global executive summary).** The full
-> AI application is NOT finished. Day 1: config + schemas. Day 2: ingestion,
-> normalization, speaker turns. Day 3: chunking. Day 4: per-chunk summarization and the
-> global executive summary (LLM calls happen only here). Decisions, action items and
-> risks are Day 5; the Streamlit UI is Day 7.
-> **Verification status:** the automated tests were written but have not yet been run in
-> an environment with all dependencies installed, and no real LLM call has been made.
-> See "Verification status" in the Day 4 section.
+> **Status: Day 6 implemented (token tracking, cost estimation, budgets, usage logging, optimization).**
+> The project is still being completed: Days 7-10 (Streamlit UI, JSON/PDF export, evaluation, final documentation)
+> are NOT done yet. Day 1: config + schemas. Day 2: ingestion, normalization, speaker turns. Day 3: chunking.
+> Day 4: summaries. Day 5: decisions, action items, risks, de-duplication and `MeetingExtraction`. Day 6: usage control.
+> **Verification status:** automated tests were written for Days 1-6 but the LangChain-dependent parts have not been
+> run in an environment with all dependencies installed, and no real LLM call has been made. See the "Verification
+> status" notes in the Day 4, Day 5 and Day 6 sections.
 
 ## Project overview and objective
 DocuSummarizer will read raw meeting transcripts and extract an executive
@@ -38,15 +37,17 @@ PDF export. The full plan is the official 10-day CODE-A-NOVA brief.
 ```
 DocuSummarizer/
 ├── config/            settings.py (secure env config)
-├── schemas/           extraction_models.py (Day 1), summary_models.py (Day 4)
-├── services/          llm_service.py (LLM factory), summarization_service.py + summarization_utils.py (Day 4)
-├── prompts/           summarization_prompts.py (Day 4; extraction prompts come Day 5)
+├── schemas/           extraction_models.py (Day 1), summary_models.py (Day 4), extraction_records.py (Day 5)
+├── services/          llm_service.py (LLM factory); summarization_service.py + summarization_utils.py (Day 4);
+│                      extraction_service.py, extraction_consolidation.py, extraction_utils.py, meeting_assembly.py (Day 5)
+├── prompts/           summarization_prompts.py (Day 4), extraction_prompts.py (Day 5)
 ├── ingestion/         parsers, normalizer, speaker detector, service (Day 2)
 ├── chunking/          speaker-aware chunking engine (Day 3)
-├── chains/            summarization_chains.py (Day 4)
+├── chains/            summarization_chains.py (Day 4), extraction_chains.py (Day 5)
 ├── evaluation/        (Day 9)
 ├── tests/             Day 1 + Day 2 test files
-├── sample_transcripts/  chunking samples (Day 3); evaluation samples come Day 9-10
+├── sample_transcripts/  chunking samples (Day 3), expected_summaries/ (Day 4),
+│                      extraction/ + expected_extractions/ (Day 5)
 ├── reports/           (Day 8-9)
 ├── requirements.txt  .env.example  .gitignore  pytest.ini  README.md
 ```
@@ -98,9 +99,8 @@ Not yet verified: a real Gemini API call (never performed), `pip install` of
 `requirements.txt` in a clean environment.
 
 ## Features not yet implemented
-Days 3 and 4 are implemented (see below). Still to do: structured
-extraction (5), token tracking and retries (6), Streamlit UI (7), JSON/PDF export
-(8), ROUGE evaluation (9), optimization, sample data and demo (10).
+Days 3-6 are implemented (see below). Still to do: Streamlit UI (7), JSON/PDF export (8),
+ROUGE evaluation (9), final integration, demos and documentation (10).
 
 ## Troubleshooting
 If pip reports a version conflict between LangChain packages, install them
@@ -429,3 +429,228 @@ chain/parser behaviour, any real Gemini/OpenAI call, and the full 50,000-word pi
 - The timeout stops waiting but cannot cancel a running request.
 - If merging fails repeatedly the final request can exceed the size limit (a warning is added).
 - Summaries cover content only; decisions/actions/risks (Day 5) are not extracted yet.
+
+---
+
+# Day 5: Decisions, action items and risks
+
+## What it does
+For every chunk (Day 3) the extraction service asks the LLM for **decisions**, **action
+items** and **risks** using three dedicated prompts, checks the answers against the chunk
+text, merges duplicates found in overlapping chunks, and assembles everything with the Day 4
+summary into the Day 1 `MeetingExtraction`.
+
+```
+chunks (Day 3) + chunk summaries (Day 4)
+   -> 3 requests per chunk: decision / action / risk       (LangChain prompt | chat model | parser)
+   -> validation by Pydantic (retry with a correction message if invalid)
+   -> grounding checks against the ORIGINAL chunk text
+   -> consolidation: merge duplicates across overlapping chunks, assign ids D-001 / A-001 / R-001
+   -> MeetingIntelligenceResult  (summary + extraction + MeetingExtraction + metadata)
+```
+Because 3 requests are made per chunk, a 20-chunk meeting needs about 60 extraction requests
+(plus the Day 4 requests). `ExtractionConfig(kinds=[...])` can limit which kinds run, and
+`SUMMARY_REQUEST_DELAY_SECONDS` helps with free-tier rate limits.
+
+## Decision extraction
+Fields: `decision_id`, `decision`, `description`, `speaker` (who proposed/announced it),
+`participants`, `confirmed_by`, `disagreed_by`, `context`, `topic`, `timestamp`,
+`supporting_evidence` (exact quotes), `status`, `source_chunk_id(s)`.
+`status`: **confirmed** (clearly decided/agreed), **proposed** (suggested, not approved),
+**unresolved** (open, deferred or disputed), **rejected** (explicitly turned down).
+Suggestions are never confirmed decisions; approvals are only listed for people who explicitly
+agreed; objections are kept in `disagreed_by`.
+
+## Action item extraction
+Fields: `action_id`, `task`, `description`, `owners` (a list: several owners are kept),
+`assigned_by`, `deadline` (original wording), `deadline_normalized`, `priority`,
+`priority_reason`, `status`, `related_topic`, `context`, `timestamp`, `supporting_evidence`,
+`source_chunk_id(s)`.
+- **Owner**: only when explicitly named ("Hari, please...", "I will..."). Nobody named -> empty
+  list and status `unassigned`. Owners that do not occur in the chunk text are removed.
+- **Deadline**: the original wording is kept ("by Friday"). A calendar date is added only when
+  a meeting date is known (`EXTRACT_MEETING_DATE`) and the wording is unambiguous
+  ("Friday", "tomorrow", "March 20"). "next Friday", "before ..." and similar stay without a date.
+- **Priority**: high / medium / low / unknown. `high` without a stated reason is reset to unknown.
+- **Status**: pending, in_progress, completed, unassigned, unknown (derived from owners/evidence).
+
+## Risk detection
+Fields: `risk_id`, `risk_title`, `description`, `category` (schedule, budget, technical,
+resource, security, compliance, dependency, quality, responsibility, other), `severity`,
+`probability` (low/medium/high/**unknown**), `impact`, `speaker`, `timestamp`, `mitigation`
+(only if suggested), `is_blocker` (true only if work is already blocked), `status`,
+`supporting_evidence`, `source_chunk_id(s)`. Severity and probability are `unknown` unless the
+transcript indicates them. (The Day 1 `Severity` enum gained an `UNKNOWN` member for this.)
+
+## Grounding (anti-hallucination checks)
+After parsing, each item is compared with the chunk text: unknown speakers/owners/approvers are
+removed, timestamps and deadline words that are not in the text are removed, evidence quotes
+that cannot be found set `evidence_verified=false` (or drop the record when
+`EXTRACT_REQUIRE_VERIFIED_EVIDENCE=true`). Every removal adds a warning to the result.
+
+## De-duplication (`services/extraction_consolidation.py`)
+Chunks overlap and people repeat themselves, so the same item may be extracted twice. Two
+records are merged only if **all** hold: same chunk or chunks at most `max_chunk_distance`
+(default 1) apart; near-identical text (word similarity >= 0.85) or fairly similar (>= 0.6) AND
+the same quoted evidence; and compatible facts:
+decisions - same status and speaker (a different speaker only if the wording is almost identical);
+actions - same owners (an unassigned mention may join an assigned one), no conflicting deadline,
+compatible priority and status; risks - same blocker flag, compatible category, severity and speaker.
+Merging unions owners, evidence and **all source chunk ids**, fills missing fields, and counts
+`merged_count`. Similar tasks with different owners or deadlines stay separate. Ids are
+assigned afterwards in chronological order (D-001, A-001, R-001). Switch off with
+`ExtractionConfig(deduplicate=False)`.
+
+## MeetingExtraction integration (`services/meeting_assembly.py`)
+`MeetingExtraction` (Day 1, unchanged) is filled with: `summary` from the global executive
+summary, `decisions` = **confirmed decisions only**, `action_items`, `risks`, and `topics`
+(major topics from the summary with the related decision/action/risk ids). Proposed and
+unresolved decisions remain in `result.extraction`. `MeetingIntelligenceResult` also holds
+`metadata` (title, date, speakers, time range, counts, **source_references**: record id -> chunk
+ids) and `notes` that say honestly when something is partial or missing. Its `status` is
+`complete` only if both the summary and the extraction are complete.
+
+## Run the whole pipeline
+```python
+from datetime import date
+from schemas.extraction_records import ExtractionConfig
+from services.meeting_assembly import analyze_meeting_file
+
+config = ExtractionConfig(meeting_date=date(2026, 3, 4))      # optional
+result = analyze_meeting_file("sample_transcripts/extraction/03_actions_owners_deadlines.txt",
+                              extraction_config=config)        # real LLM calls (uses .env)
+print(result.status.value, result.notes)
+for a in result.extraction.action_items:
+    print(a.action_id, a.task, a.owners, a.deadline, a.deadline_normalized, a.source_chunk_ids)
+print(result.meeting_extraction.to_json())                      # Day 1 MeetingExtraction
+```
+Also available: `analyze_meeting_text(text)`, `run_meeting_intelligence(chunking_result)`,
+`ExtractionService(...).extract_chunks(...)` and `extract_from_file(path)` (extraction only).
+
+## Configuration
+| Setting (`ExtractionConfig`) | Env variable | Default |
+|---|---|---|
+| `kinds` | `EXTRACT_KINDS` (decision,action,risk) | all three |
+| `meeting_date` | `EXTRACT_MEETING_DATE` (YYYY-MM-DD) | none |
+| `require_verified_evidence` | `EXTRACT_REQUIRE_VERIFIED_EVIDENCE` | false |
+| `deduplicate`, `max_chunk_distance`, `similarity_threshold`, `similarity_with_evidence` | (code only) | true, 1, 0.85, 0.6 |
+| `use_chunk_summaries`, `max_summary_chars` | (code only) | true, 1200 |
+| `llm` (retries, timeout, language) | `SUMMARY_*` (same as Day 4) | see Day 4 |
+`ExtractionConfig.from_env()` reads the variables. API keys stay in `.env` as before.
+
+## Prompt templates
+`prompts/extraction_prompts.py` (documented, with reasoning); a readable overview is in
+`docs/EXTRACTION_PROMPTS.md`.
+
+## Sample fixtures (manually prepared, not LLM output)
+`sample_transcripts/extraction/` holds seven transcripts and
+`sample_transcripts/expected_extractions/` the matching hand-written reference outputs:
+01 confirmed decisions - 02 proposed/unresolved decisions with a disagreement - 03 assigned
+actions with deadlines - 04 unassigned actions without deadlines - 05 risks of several
+categories and severities - 06 duplicates across overlapping chunks (chunk size 320, overlap
+150) - 07 ambiguous talk that must produce nothing. Each file says it is a reference fixture,
+not a real LLM result. Meeting date for normalization: 2026-03-04.
+
+## Verification status (honest)
+Executed: Python compilation; plain-Python checks of the pure helpers and of the fixtures
+against their transcripts (all quotes/names/timestamps/deadlines grounded). **Not executed:**
+anything that needs LangChain/Pydantic in this build environment (the chains, the extraction
+service, consolidation on real Pydantic records, the assembly) and any real LLM call.
+A small test file (`tests/test_extraction_day5.py`) was written but has not been run.
+
+## Known limitations (Day 5)
+- Quality depends on the LLM; the checks catch invented names/quotes but not wrong reasoning.
+- Three requests per chunk increase cost and time.
+- Duplicate detection is word-overlap based: paraphrases with different words are not merged,
+  and merging only looks at chunks at most `max_chunk_distance` apart.
+- A proposal and its later confirmation in another chunk stay two records (different status).
+- Deadline normalization is deliberately conservative (see above).
+- Topics are matched to items by label overlap, not by a separate LLM clustering step.
+
+---
+
+# Day 6: token tracking, cost estimation, budgets, usage logging and optimization
+
+Token tracking, **cost estimation**, **budget limits**, **usage logging** and **optimization for large transcripts** are implemented.
+
+```python
+from services.token_tracking import UsageTracker
+from services.meeting_assembly import analyze_meeting_file
+
+tracker = UsageTracker(provider="gemini", model="gemini-2.5-flash", meeting_id="meeting.txt")
+result = analyze_meeting_file("meeting.txt", usage_tracker=tracker)    # real LLM calls
+usage = tracker.summary()
+print(usage.input_tokens, usage.output_tokens, usage.total_tokens, usage.usage_complete)
+for group in usage.by_stage_group:                  # summarization / decision_extraction / action_extraction / risk_extraction
+    print(group.name, group.calls, group.total_tokens)
+```
+- **Records:** every LLM attempt is a `TokenUsageRecord` (stage, label, attempt, success, input/output/total tokens, model, duration). Retries are separate records and are summed in `retry_*` fields.
+- **Aggregation:** `tracker.summary()` -> `UsageSummary` (per meeting, per stage `chunk/reduce/global/decision/action/risk`, per stage group). `aggregate_summaries([...])` combines meetings.
+- **Hooks:** `SummarizationService(..., usage_tracker=tracker)`, `ExtractionService(..., usage_tracker=tracker)`, `tracker.attach(service, ...)`, or `run_meeting_intelligence(..., usage_tracker=tracker)`. Without a tracker nothing changes.
+- **Limitations:** tokens are taken from the provider's own report; if it reports none, the call is marked `usage_available=false`, its tokens are not counted and `usage_complete` is false (totals are lower bounds). Only real chat-model calls emit the callbacks (a fake runnable records nothing). A locally timed-out request may still be billed by the provider. Not yet unit-tested or run against a real provider.
+
+## Day 6: cost estimation
+Costs are **estimates** (never invoices) from the provider's token report and the prices in
+`config/pricing.json` (example values - verify and edit; override with `PRICING_FILE`,
+`PRICING_PROFILE=free_tier` for the free Gemini tier). Every record has `input_cost`, `output_cost`,
+`total_cost`, `currency` and `cost_status`; `UsageSummary` adds totals per stage group, per stage and per
+meeting, `retry_cost`, `cost_complete` and notes. Unknown models or calls without token usage are
+**not priced** (status `no_pricing` / `no_usage`) and make the total a lower bound.
+```python
+from services.token_tracking import format_usage_report
+print(format_usage_report(tracker.summary()))   # shows the currency and labels everything as estimated
+```
+Details: `docs/PRICING.md`. Not yet verified against a real provider; budget limits are not implemented yet.
+
+## Day 6: budget limits
+Optional per-meeting limits: `BUDGET_MAX_TOTAL_TOKENS`, `BUDGET_MAX_COST` (estimated, in the price table's currency)
+and `BUDGET_MAX_INPUT_TOKENS_PER_CALL`. Set them in `.env` and pass `budget=BudgetConfig.from_env()` to `UsageTracker`.
+- Checked **before every attempt (retries included)**, before the request is sent (using the real prompt size,
+  estimated as characters/4) and before waiting to retry.
+- A used-up budget or a request that would exceed it raises `budget_exceeded` (never retried; the services stop sending
+  requests, remaining chunks are reported "not attempted", statuses become partial/failed). A single oversized request
+  raises `call_limit` and only that request fails.
+- A cost budget needs a configured price for the model, otherwise requests are refused with an explanation (fail closed).
+- Limits: a meeting can end slightly over a limit (output size is unknown beforehand); pre-call checks are estimates;
+  no daily/account-wide limits. Details: `docs/BUDGETS.md`. Not yet verified with a real provider.
+
+## Day 6: usage logging
+Structured logs of every LLM attempt (stage, attempt, model, input/output/total tokens, **estimated** cost and currency,
+success/failure), budget refusals and one meeting-level summary (totals, per-stage figures, budget status).
+```bash
+# in .env (all optional)
+USAGE_LOG_FILE=logs/usage.jsonl     # JSON Lines file
+USAGE_LOG_MEETING_ID=hashed         # hashed | full | omit
+```
+```python
+tracker = UsageTracker(provider="gemini", model="gemini-2.5-flash", meeting_id="meeting.txt")   # reads USAGE_LOG_*
+result = analyze_meeting_file("meeting.txt", usage_tracker=tracker)   # logs each call + the meeting summary
+```
+Privacy: events use a whitelist of fields, so prompts, answers, transcript text, error messages, API keys and local paths
+are never logged; the meeting id is hashed by default and labels contain chunk ids only. Logging errors never interrupt a run.
+Limits: append-only file (no rotation), costs are estimates, hashed ids are pseudonymous. Details: `docs/USAGE_LOGGING.md`.
+
+## Day 6: optimization for large transcripts
+Default 1,500-character chunks cost 4 requests each (1 summary + 3 extractions) and the fixed prompt text is larger than the
+chunk itself, so the options below cut requests and prompt size. Details, measurements and trade-offs: `docs/OPTIMIZATION.md`.
+| Option | Setting | Default |
+|---|---|---|
+| Combined extraction (1 request instead of 3 per chunk) | `ExtractionConfig(combined_extraction=True)` / `EXTRACT_COMBINED` | off |
+| Compact JSON-format instructions | `SummarizationConfig(compact_prompts=True)` / `SUMMARY_COMPACT_PROMPTS` | off |
+| Larger chunks | `recommended_chunking(total_chars)` (e.g. 6000/400) | off |
+| Skip tiny chunks / cue pre-filter | `min_chunk_words` / `prefilter_cues` (`EXTRACT_MIN_CHUNK_WORDS`, `EXTRACT_PREFILTER_CUES`) | off |
+| Run cache (identical requests answered without an LLM call) | shared automatically; `run_cache=RunCache()` to reuse across runs | on |
+```python
+from services.optimization import strategy_table
+for e in strategy_table(total_chars=300_000):        # about a 50,000-word meeting; ROUGH planning estimates
+    print(e.name, e.calls, "requests", e.total_tokens, "tokens")
+```
+Grounding and chunk references are unchanged; skipped requests are reported as `skipped` outcomes; cache hits use no
+tokens and never bypass budgets (real requests still pass the budget checks). Quality effects of combined extraction,
+larger chunks and compact prompts were **not evaluated** with a real model; the pre-filter is English-only and lossy.
+
+## Day 6 verification status (honest)
+Executed in plain Python (not pytest): pricing, budget, usage-logging and optimization helper modules, prompt/contract
+checks, fixture grounding. Written but not run: `tests/test_day6_pure_modules.py` and everything that needs LangChain or
+Pydantic in this build environment (tracker, callback, services). No real provider was contacted, so token reports,
+prices and budget enforcement through the real LangChain callbacks are unverified.
