@@ -25,10 +25,14 @@ class LLMErrorKind(str, Enum):
     EMPTY_RESPONSE = "empty_response"
     MALFORMED_OUTPUT = "malformed_output"
     API_ERROR = "api_error"
+    BUDGET_EXCEEDED = "budget_exceeded"  # Day 6: a configured token/cost limit was reached
+    CALL_LIMIT = "call_limit"  # Day 6: this single request is above the per-call limit
 
 
-# Everything except an authentication problem is worth retrying.
-RETRYABLE_KINDS = frozenset(k for k in LLMErrorKind if k != LLMErrorKind.AUTH)
+# Authentication problems and budget refusals are never worth retrying.
+RETRYABLE_KINDS = frozenset(
+    k for k in LLMErrorKind if k not in (LLMErrorKind.AUTH, LLMErrorKind.BUDGET_EXCEEDED, LLMErrorKind.CALL_LIMIT)
+)
 
 
 class LLMCallError(SummarizationError):

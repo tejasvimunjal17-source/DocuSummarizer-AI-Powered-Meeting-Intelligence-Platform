@@ -44,6 +44,7 @@ from schemas.summary_models import (
     SummaryStatus,
 )
 from services.llm_service import build_llm
+from services.optimization import make_cache_key
 from services.summarization_utils import (
     RETRYABLE_KINDS,
     LLMCallError,
@@ -95,14 +96,19 @@ class SummarizationService:
         config: Optional[SummarizationConfig] = None,
         settings: Any = None,
         sleep: Callable[[float], None] = time.sleep,
+        usage_tracker: Any = None,
+        run_cache: Any = None,
     ) -> None:
         self.config = config or SummarizationConfig()
+        self.run_cache = run_cache  # Day 6: services.optimization.RunCache or None (no reuse)
+        self.cache_hits = 0
+        self.usage_tracker = usage_tracker  # Day 6: services.token_tracking.UsageTracker or None
         self._llm = llm
         self._settings = settings
         self._sleep = sleep
         self._chains: Dict[str, Any] = {}
-        self._chunk_parser = get_chunk_parser()
-        self._global_parser = get_global_parser()
+        self._chunk_parser = get_chunk_parser(self.config.compact_prompts)
+        self._global_parser = get_global_parser(self.config.compact_prompts)
         self.llm_call_count = 0
         self.retry_count = 0
         self._fatal_error: Optional[str] = None
@@ -122,10 +128,17 @@ class SummarizationService:
         return self._chains[stage]
 
     def _invoke_chain(self, chain: Any, inputs: Dict[str, Any]) -> str:
+        if self.usage_tracker is not None:
+            # Day 6: refuse BEFORE counting or sending anything if the meeting budget is used up
+            # (raises LLMCallError with kind BUDGET_EXCEEDED; runs for every attempt incl. retries).
+            self.usage_tracker.check_budget()
         self.llm_call_count += 1
+        run_config = (
+            {"callbacks": [self.usage_tracker.callback()]} if self.usage_tracker is not None else None
+        )
         try:
             return call_with_timeout(
-                lambda: chain.invoke(inputs), self.config.timeout_seconds
+                lambda: chain.invoke(inputs, config=run_config), self.config.timeout_seconds
             )
         except LLMCallError:
             raise
@@ -135,7 +148,19 @@ class SummarizationService:
     def _run_stage(
         self, stage: str, inputs: Dict[str, Any], parser: Any, label: str
     ) -> Tuple[Any, int]:
-        """Call the LLM and parse its answer, with retries. Returns (parsed, attempts)."""
+        """Call the LLM and parse its answer, with retries. Returns (parsed, attempts).
+
+        Day 6: with a run_cache, an identical earlier request (same stage and same prompt inputs) is
+        answered from the cache: no LLM call, no tokens, attempts = 0."""
+        cache_key = None
+        if self.run_cache is not None:
+            cache_key = make_cache_key(stage, inputs)
+            cached = self.run_cache.get(cache_key)
+            if cached is not None:
+                self.cache_hits += 1
+                if self.usage_tracker is not None and hasattr(self.usage_tracker, "note_cache_hit"):
+                    self.usage_tracker.note_cache_hit(stage)
+                return cached, 0
         chain = self._chain(stage)
         max_attempts = self.config.max_retries + 1
         correction = NO_CORRECTION
@@ -143,6 +168,8 @@ class SummarizationService:
         attempt = 0
         for attempt in range(1, max_attempts + 1):
             call_inputs = dict(inputs, correction=correction)
+            if self.usage_tracker is not None:
+                self.usage_tracker.set_context(stage, label, attempt)
             try:
                 text = self._invoke_chain(chain, call_inputs)
                 if not isinstance(text, str) or not text.strip():
@@ -150,16 +177,25 @@ class SummarizationService:
                         LLMErrorKind.EMPTY_RESPONSE, "The model returned an empty response."
                     )
                 try:
-                    return parser.parse(text), attempt
+                    parsed = parser.parse(text)
                 except Exception as exc:
                     raise LLMCallError(
                         LLMErrorKind.MALFORMED_OUTPUT,
                         f"The model's answer was not valid: {safe_error_message(exc)}",
                     ) from exc
+                if cache_key is not None:
+                    self.run_cache.put(cache_key, parsed)  # only validated, successful answers are cached
+                return parsed, attempt
             except LLMCallError as exc:
                 last_error = exc
                 if exc.kind not in RETRYABLE_KINDS or attempt == max_attempts:
                     break
+                if self.usage_tracker is not None:
+                    try:  # do not wait and retry if the budget no longer allows another request
+                        self.usage_tracker.check_budget()
+                    except LLMCallError as budget_exc:
+                        last_error = budget_exc
+                        break
                 self.retry_count += 1
                 if exc.kind == LLMErrorKind.MALFORMED_OUTPUT:
                     correction = build_correction_note(str(exc))
@@ -207,11 +243,16 @@ class SummarizationService:
                     "Authentication failed. Check the API key in your .env file "
                     "(the key is never shown)."
                 )
+            elif exc.kind == LLMErrorKind.BUDGET_EXCEEDED:
+                self._fatal_error = "The configured token/cost budget was reached."
             return self._chunk_result(chunk, SummaryStatus.FAILED, str(exc), attempts=exc.attempts)
         return self._chunk_result(chunk, SummaryStatus.SUCCESS, None, output, attempts)
 
     def summarize_chunks(
-        self, chunks: Sequence[Any], warnings: Optional[List[str]] = None
+        self,
+        chunks: Sequence[Any],
+        warnings: Optional[List[str]] = None,
+        progress: Optional[Callable[[int, int], None]] = None,
     ) -> List[ChunkSummary]:
         """Summarize all chunks, in chronological order, one request per chunk."""
         warnings = warnings if warnings is not None else []
@@ -230,6 +271,8 @@ class SummarizationService:
             if n > 0 and self.config.request_delay_seconds > 0:
                 self._sleep(self.config.request_delay_seconds)
             summaries.append(self.summarize_chunk(items[i], len(items), i))
+            if progress is not None:
+                progress(n + 1, len(order))
         return summaries
 
     def _chunk_inputs(self, chunk: TextChunk, total_chunks: Optional[int]) -> Optional[Dict[str, Any]]:
@@ -460,13 +503,17 @@ class SummarizationService:
         return merge_node_metadata(batch, output.summary, output.key_points, output.unresolved_items)
 
     # --------------------------------------------------------------- pipeline
-    def summarize_chunking_result(self, result: ChunkingResult) -> MeetingSummaryResult:
+    def summarize_chunking_result(
+        self,
+        result: ChunkingResult,
+        progress: Optional[Callable[[int, int], None]] = None,
+    ) -> MeetingSummaryResult:
         """Run the full Day 4 pipeline on the output of the Day 3 chunking service."""
         started = time.perf_counter()
         calls_before, retries_before = self.llm_call_count, self.retry_count
         warnings: List[str] = [f"Chunking: {w}" for w in result.warnings]
 
-        summaries = self.summarize_chunks(result.chunks, warnings)
+        summaries = self.summarize_chunks(result.chunks, warnings, progress)
         for s in summaries:
             if s.status == SummaryStatus.FAILED:
                 warnings.append(f"{s.chunk_id} failed: {s.error_message}")
