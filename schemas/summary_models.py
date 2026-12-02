@@ -218,6 +218,15 @@ class MeetingSummaryResult(_Model):
     warnings: List[str] = Field(default_factory=list)
 
 
+def _to_bool(raw: str) -> bool:
+    value = raw.strip().casefold()
+    if value in ("true", "1", "yes"):
+        return True
+    if value in ("false", "0", "no"):
+        return False
+    raise ValueError("expected true or false")
+
+
 # ------------------------------------------------------------------ config
 class SummarizationConfig(BaseModel):
     """Settings for the summarization service."""
@@ -243,6 +252,10 @@ class SummarizationConfig(BaseModel):
         default=True, description="Show the overlap text as 'previous context' only."
     )
     output_language: str = Field(default="English", min_length=1)
+    compact_prompts: bool = Field(
+        default=False,
+        description="Day 6: send shorter JSON-format instructions to the LLM (same parsing and validation).",
+    )
 
     @classmethod
     def from_env(
@@ -262,6 +275,7 @@ class SummarizationConfig(BaseModel):
             "SUMMARY_REQUEST_DELAY_SECONDS": ("request_delay_seconds", float),
             "SUMMARY_REDUCTION_BATCH_CHARS": ("reduction_batch_chars", int),
             "SUMMARY_OUTPUT_LANGUAGE": ("output_language", str),
+            "SUMMARY_COMPACT_PROMPTS": ("compact_prompts", _to_bool),
         }
         for name, (field_name, convert) in converters.items():
             raw = env.get(name, "").strip()

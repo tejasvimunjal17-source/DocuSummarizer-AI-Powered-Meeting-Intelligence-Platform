@@ -16,11 +16,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class Severity(str, Enum):
-    """How serious a risk is."""
+    """How serious a risk is. UNKNOWN (added Day 5) means it cannot be determined."""
 
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
+    UNKNOWN = "unknown"
 
 
 class ActionStatus(str, Enum):
