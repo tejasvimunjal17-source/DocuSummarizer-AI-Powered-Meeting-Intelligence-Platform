@@ -23,13 +23,21 @@ from schemas.summary_models import ChunkSummaryLLMOutput, GlobalLLMOutput
 from services.summarization_utils import extract_text
 
 
-def get_chunk_parser() -> PydanticOutputParser:
+def _parser(model: type, compact: bool) -> PydanticOutputParser:
+    if compact:  # Day 6: shorter format instructions, identical parsing
+        from chains.compact_parser import CompactPydanticOutputParser
+
+        return CompactPydanticOutputParser(pydantic_object=model)
+    return PydanticOutputParser(pydantic_object=model)
+
+
+def get_chunk_parser(compact: bool = False) -> PydanticOutputParser:
     """Parser for chunk summaries (also used for merged summaries)."""
-    return PydanticOutputParser(pydantic_object=ChunkSummaryLLMOutput)
+    return _parser(ChunkSummaryLLMOutput, compact)
 
 
-def get_global_parser() -> PydanticOutputParser:
-    return PydanticOutputParser(pydantic_object=GlobalLLMOutput)
+def get_global_parser(compact: bool = False) -> PydanticOutputParser:
+    return _parser(GlobalLLMOutput, compact)
 
 
 def _text_step() -> Runnable:
